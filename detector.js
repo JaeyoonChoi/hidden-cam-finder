@@ -148,7 +148,7 @@ export function verifyReflection(points, offFrame, { minDrop = 70, searchPad = 6
 
 // 여러 프레임에 걸쳐 같은 점을 따라가며, 잠깐 튄 반짝임과 계속 남는 점을 구분한다.
 export class SpotTracker {
-  constructor({ matchDist = 0.07, suspectHits = 6, maxMisses = 5 } = {}) {
+  constructor({ matchDist = 0.1, suspectHits = 6, maxMisses = 5 } = {}) {
     this.matchDist = matchDist;
     this.suspectHits = suspectHits;
     this.maxMisses = maxMisses;

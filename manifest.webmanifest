@@ -1,0 +1,10 @@
+{
+  "name": "몰카 스캐너",
+  "short_name": "몰카스캐너",
+  "start_url": "./",
+  "display": "standalone",
+  "background_color": "#0e0f14",
+  "theme_color": "#0e0f14",
+  "lang": "ko",
+  "icons": [{ "src": "icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any" }]
+}

@@ -1,0 +1,147 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#0e0f14">
+  <title>몰카 스캐너</title>
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" href="icon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <!-- 홈 -->
+  <main id="home" class="screen page">
+    <header class="brand">
+      <img src="icon.svg" alt="" width="48" height="48">
+      <div>
+        <h1>몰카 스캐너</h1>
+        <p class="muted">휴대폰 카메라로 숨은 렌즈와 적외선 빛을 찾아요</p>
+      </div>
+    </header>
+
+    <button class="mode-card" data-start="reflect">
+      <span class="mode-icon reflect" aria-hidden="true"></span>
+      <span>
+        <strong>반사 스캔</strong>
+        <small>밝은 곳 · 손전등 빛에 반짝이는 렌즈를 찾아요</small>
+      </span>
+    </button>
+    <button class="mode-card" data-start="ir">
+      <span class="mode-icon ir" aria-hidden="true"></span>
+      <span>
+        <strong>적외선 스캔</strong>
+        <small>불을 끈 곳 · 야간 촬영용 보랏빛 점을 찾아요</small>
+      </span>
+    </button>
+
+    <nav class="links">
+      <button data-open="guide">사용법</button>
+      <button data-open="found">발견했을 때</button>
+      <button data-open="captures">캡처 기록 <span id="capCount" class="pill">0</span></button>
+    </nav>
+
+    <div class="demo-row">
+      <span class="muted small">카메라 없이 데모로 체험</span>
+      <button class="ghost" id="demoBtn">반사 데모</button>
+      <button class="ghost" id="demoIrBtn">적외선 데모</button>
+    </div>
+
+    <p class="fine">의심 지점을 알려줄 뿐, 몰카가 있다·없다를 보장하지 않아요. 표시된 곳은 꼭 눈으로 확인하세요.</p>
+  </main>
+
+  <!-- 스캔 -->
+  <section id="scan" class="screen" hidden>
+    <canvas id="view"></canvas>
+    <div class="topbar">
+      <button id="backBtn" class="icon-btn" aria-label="처음으로">←</button>
+      <div class="title"><span id="modeTitle">반사 스캔</span><span id="demoTag" class="tag" hidden>데모</span></div>
+      <button id="torchBtn" class="icon-btn" aria-label="손전등" hidden>손전등</button>
+      <button id="flipBtn" class="icon-btn" aria-label="카메라 전환" hidden>전환</button>
+    </div>
+
+    <div id="alert" class="alert" hidden role="alert">
+      <strong>의심 지점 발견</strong>
+      <span id="alertText">가까이 가서 직접 확인하세요.</span>
+      <button data-open="found">어떻게 하죠?</button>
+    </div>
+
+    <div class="hud">
+      <div class="hud-row">
+        <span id="status" class="status">스캔 중</span>
+        <span class="count"><b id="count">0</b> 의심 지점</span>
+      </div>
+      <p id="hint" class="hint">벽을 천천히 훑어 주세요</p>
+      <div class="legend">
+        <span><i class="dot red"></i>렌즈 반사·적외선</span>
+        <span><i class="dot orange"></i>계속 보이는 점</span>
+        <span><i class="dot yellow"></i>후보</span>
+      </div>
+    </div>
+
+    <div id="loading" class="overlay" hidden>
+      <div class="spinner" aria-hidden="true"></div>
+      <p>카메라 켜는 중…</p>
+    </div>
+  </section>
+
+  <!-- 오류 -->
+  <section id="error" class="screen page" hidden>
+    <h2 id="errTitle">카메라를 켤 수 없어요</h2>
+    <p id="errMsg" class="muted"></p>
+    <button class="primary" id="retryBtn">다시 시도</button>
+    <button class="ghost" id="errDemoBtn">데모로 체험하기</button>
+    <button class="ghost" id="errHomeBtn">처음으로</button>
+  </section>
+
+  <!-- 사용법 -->
+  <dialog id="guide" class="sheet">
+    <h2>사용법</h2>
+    <ol class="steps">
+      <li><b>반사 스캔</b>: 조명을 켠 채 휴대폰을 들고 벽·천장을 <b>천천히</b> 훑으세요. 손전등이 켜지고, 의심 점이 보이면 잠깐 깜빡여 진짜 렌즈 반사인지 확인해요.</li>
+      <li><b>원 색깔</b>: <span class="red-t">빨강</span>은 렌즈 반사(손전등을 끄면 사라짐) 또는 적외선, <span class="orange-t">주황</span>은 계속 보이는 밝은 점, <span class="yellow-t">노랑</span>은 막 잡힌 후보예요.</li>
+      <li><b>적외선 스캔</b>: 불을 끄고 전면 카메라로 둘러보세요. 보랏빛·흰빛 점이 잡히면 의심해 보세요. (후면 카메라는 적외선을 막는 경우가 많아요)</li>
+    </ol>
+    <h3>꼭 살펴볼 곳</h3>
+    <p class="chips"><span>나사·볼트 구멍</span><span>화재감지기·환풍구</span><span>휴지걸이·옷걸이</span><span>벽·타일 틈</span><span>콘센트·시계·거울</span><span>문 아래·천장 모서리</span></p>
+    <h3>한계</h3>
+    <ul class="muted small">
+      <li>금속 나사·물방울·유리도 반사돼 잘못 잡힐 수 있어요.</li>
+      <li>렌즈가 가려져 있거나 손전등 빛이 닿지 않으면 못 찾을 수 있어요.</li>
+      <li>iPhone Safari는 웹에서 손전등을 켜지 못할 수 있어요. 그럴 땐 다른 휴대폰 불빛을 옆에서 비춰 주세요.</li>
+    </ul>
+    <form method="dialog"><button class="primary">알겠어요</button></form>
+  </dialog>
+
+  <!-- 발견했을 때 -->
+  <dialog id="found" class="sheet">
+    <h2>의심 지점을 발견했다면</h2>
+    <ol class="steps">
+      <li><b>만지거나 떼지 마세요.</b> 지문·증거가 지워질 수 있어요.</li>
+      <li><b>위치를 사진으로 남기세요.</b> 앱이 의심 순간을 자동으로 캡처해 둬요.</li>
+      <li><b>112에 신고하세요.</b> 경찰이 와서 확인하고 수거해요.</li>
+      <li>건물·시설 관리자에게도 알리세요.</li>
+      <li>촬영 피해가 걱정되면 디지털성범죄피해자지원센터에서 삭제 지원·상담을 받을 수 있어요.</li>
+    </ol>
+    <div class="call-row">
+      <a class="primary" href="tel:112">112 신고</a>
+      <a class="ghost" href="tel:027358994">지원센터 02-735-8994</a>
+    </div>
+    <form method="dialog"><button class="ghost">닫기</button></form>
+  </dialog>
+
+  <!-- 캡처 기록 -->
+  <dialog id="captures" class="sheet">
+    <h2>캡처 기록</h2>
+    <p class="muted small">이 기기에만 저장돼요. 최근 12장까지 보관해요.</p>
+    <div id="capList" class="cap-list"></div>
+    <p id="capEmpty" class="empty">아직 캡처한 의심 지점이 없어요.</p>
+    <div class="call-row">
+      <button class="ghost" id="capClear">모두 지우기</button>
+      <form method="dialog"><button class="primary">닫기</button></form>
+    </div>
+  </dialog>
+
+  <script type="module" src="app.js"></script>
+</body>
+</html>
