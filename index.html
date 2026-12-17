@@ -77,6 +77,20 @@
       </div>
     </div>
 
+    <div id="irCheck" class="ir-check" hidden>
+      <strong id="irCheckTitle"></strong>
+      <p id="irCheckText"></p>
+      <div class="ir-btns" id="irAsk">
+        <button class="primary" id="irYes">보여요</button>
+        <button class="ghost" id="irNo">안 보여요</button>
+      </div>
+      <div class="ir-btns" id="irFail" hidden>
+        <button class="primary" id="irFlip">카메라 바꿔서 다시</button>
+        <button class="ghost" id="irToReflect">반사 스캔으로</button>
+        <button class="ghost" id="irAnyway">그래도 스캔</button>
+      </div>
+    </div>
+
     <div id="loading" class="overlay" hidden>
       <div class="spinner" aria-hidden="true"></div>
       <p>카메라 켜는 중…</p>
@@ -99,7 +113,7 @@
       <li><b>반사 스캔</b>: 조명을 켠 채 휴대폰을 들고 벽·천장을 <b>천천히</b> 훑으세요. 손전등이 켜지고, 의심 점이 보이면 잠깐 깜빡여 진짜 렌즈 반사인지 확인해요.</li>
       <li><b>원 색깔</b>: <span class="red-t">빨강</span>은 작고 둥글며 손전등을 끌 때마다 사라지는 반사(두 번 확인) 또는 적외선 빛이에요. <span class="orange-t">주황</span>은 손전등을 쓸 수 없어 확인하지 못한 밝은 점이에요.</li>
       <li><b>빨간 원이 떠도 몰카라는 뜻은 아니에요.</b> 광택 있는 병·금속도 비슷하게 반사될 수 있어요. 가까이 가서 작은 구멍이나 렌즈가 있는지 직접 보세요.</li>
-      <li><b>적외선 스캔</b>: 불을 끄고 전면 카메라로 둘러보세요. 보랏빛·흰빛 점이 잡히면 의심해 보세요. (후면 카메라는 적외선을 막는 경우가 많아요)</li>
+      <li><b>적외선 스캔</b>: 불을 끄고 전면 카메라로 둘러보세요. 보랏빛·흰빛 점이 잡히면 의심해 보세요. 처음엔 TV 리모컨으로 내 카메라가 적외선을 보는지 먼저 확인해요. (후면 카메라와 iPhone은 적외선을 막는 경우가 많고, 눈에 안 보이는 940nm 적외선은 휴대폰으로도 잘 안 잡혀요)</li>
     </ol>
     <h3>꼭 살펴볼 곳</h3>
     <p class="chips"><span>나사·볼트 구멍</span><span>화재감지기·환풍구</span><span>휴지걸이·옷걸이</span><span>벽·타일 틈</span><span>콘센트·시계·거울</span><span>문 아래·천장 모서리</span></p>

@@ -18,7 +18,9 @@ const S = {
   source: null, tracker: null, running: false, raf: 0,
   torchOn: false, verifying: false, lastAnalyze: 0, lastVerify: 0,
   alerted: new Set(), crop: null, dark: 0,
+  irCheck: false, irSeen: false,
 };
+const irOkKey = (facing) => `hcf.irOk.${facing}`;
 
 // ---------- 화면 전환 ----------
 function show(id) {
@@ -53,6 +55,46 @@ $('#flipBtn').onclick = () => {
   startScan(S.mode, { demo: false, keepFacing: true });
 };
 
+// ---------- 적외선 스캔 전 리모컨 테스트 ----------
+function startIrCheck() {
+  S.irCheck = true;
+  S.irSeen = false;
+  S.tracker?.reset(); // 확인 전부터 보이던 점으로 자동 통과하지 않게 한다
+  $('#irCheckTitle').textContent = '먼저 이 카메라가 적외선을 보는지 확인해요';
+  $('#irCheckText').textContent = 'TV·에어컨 리모컨 앞쪽 끝을 화면에 비추고 버튼을 꾹 누르세요. 깜빡이는 불빛이 보이나요?';
+  $('#irAsk').hidden = false;
+  $('#irFail').hidden = true;
+  $('#irCheck').hidden = false;
+  $('#scan').classList.add('checking');
+}
+
+function closeIrCheck() {
+  S.irCheck = false;
+  $('#irCheck').hidden = true;
+  $('#scan').classList.remove('checking');
+}
+
+function finishIrCheck(ok) {
+  if (ok) localStorage.setItem(irOkKey(S.facing), '1');
+  closeIrCheck();
+  S.tracker?.reset();
+  S.alerted.clear();
+}
+
+$('#irYes').onclick = () => finishIrCheck(true);
+$('#irNo').onclick = () => {
+  $('#irCheckTitle').textContent = '이 카메라로는 적외선이 잘 안 보여요';
+  $('#irCheckText').textContent = '다른 쪽 카메라로 바꿔 다시 해 보세요. 둘 다 안 보이면 이 휴대폰으로는 적외선 스캔이 어려워요. 반사 스캔을 써 주세요.';
+  $('#irAsk').hidden = true;
+  $('#irFail').hidden = false;
+};
+$('#irFlip').onclick = () => {
+  S.facing = S.facing === 'user' ? 'environment' : 'user';
+  startScan('ir', { demo: false, keepFacing: true });
+};
+$('#irToReflect').onclick = () => startScan('reflect', { demo: false });
+$('#irAnyway').onclick = () => finishIrCheck(false);
+
 function goHome() {
   stopScan();
   show('home');
@@ -65,6 +107,7 @@ async function startScan(mode, { demo, keepFacing = false }) {
   S.demo = demo;
   if (!keepFacing) S.facing = mode === 'ir' ? 'user' : 'environment';
   show('scan');
+  closeIrCheck();
   $('#loading').hidden = false;
   $('#alert').hidden = true;
   $('#modeTitle').textContent = mode === 'reflect' ? '반사 스캔' : '적외선 스캔';
@@ -85,6 +128,7 @@ async function startScan(mode, { demo, keepFacing = false }) {
   $('#loading').hidden = true;
   S.running = true;
   S.raf = requestAnimationFrame(loop);
+  if (mode === 'ir' && !demo && !localStorage.getItem(irOkKey(S.facing))) startIrCheck();
   if (!localStorage.getItem(GUIDE_KEY)) { localStorage.setItem(GUIDE_KEY, '1'); openSheet('guide'); }
 }
 
@@ -186,6 +230,19 @@ function analyze(ts) {
     setStatus('스캔 중', '반짝이는 점을 확인하고 있어요. 그대로 비춰 주세요');
   } else {
     setStatus('스캔 중', '벽을 천천히 훑어 주세요');
+  }
+
+  if (S.irCheck) {
+    // 리모컨 불빛이 잡히면 이 카메라는 적외선을 볼 수 있다고 보고 자동으로 넘어간다.
+    if (!S.irSeen && S.tracker.tracks.some((t) => t.hits >= 4)) {
+      S.irSeen = true;
+      $('#irCheckTitle').textContent = '불빛이 잡혔어요';
+      $('#irCheckText').textContent = '이 카메라는 적외선을 볼 수 있어요. 이제 불을 끄고 천천히 둘러보세요.';
+      $('#irAsk').hidden = true;
+      $('#irFail').hidden = true;
+      setTimeout(() => { if (S.irCheck) finishIrCheck(true); }, 1800);
+    }
+    return; // 확인 중에는 리모컨 불빛으로 경고를 띄우지 않는다
   }
 
   for (const t of vis) {
@@ -301,4 +358,4 @@ if ('serviceWorker' in navigator && location.protocol === 'https:') {
 }
 
 // 자동 검증용 훅 (?debug)
-if (DEBUG) window.__hcf = S;
+if (DEBUG) { window.__hcf = S; window.__hcfIrCheck = startIrCheck; }

@@ -88,3 +88,12 @@ button { cursor: pointer; }
 .demo-row { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
 .demo-row span { grid-column: 1 / -1; text-align: center; margin: 4px 0 0; }
 .demo-row .ghost { padding: 12px; font-size: 15px; }
+
+/* 적외선 리모컨 테스트 카드 */
+.ir-check { position: absolute; left: 12px; right: 12px; bottom: max(16px, env(safe-area-inset-bottom));
+  background: #181a22f2; border: 1px solid var(--line); border-radius: 18px; padding: 18px 16px; box-shadow: 0 8px 24px #0008; }
+.ir-check strong { font-size: 17px; }
+.ir-check p { margin: 6px 0 14px; color: #dfe2ea; line-height: 1.5; font-size: 15px; }
+.ir-btns { display: flex; flex-wrap: wrap; gap: 8px; }
+.ir-btns > * { flex: 1 1 40%; }
+#scan.checking .hud { display: none; }
