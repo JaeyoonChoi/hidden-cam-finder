@@ -4,9 +4,10 @@
 export const REFLECT_OPTS = {
   minLuma: 235,         // 이 밝기 이상인 픽셀만 후보 (0~255)
   minArea: 1,
-  maxAreaRatio: 0.0015, // 프레임 면적 대비 최대 크기. 이보다 크면 조명·창문으로 본다
-  maxAspect: 2.5,       // 가늘고 긴 반사(크롬 모서리 등) 제외
-  minContrast: 90,      // 점 최고 밝기 - 주변 고리 평균 밝기
+  maxAreaRatio: 0.0004, // 프레임 면적 대비 최대 크기. 이보다 크면 조명·창문·넓은 광택으로 본다
+  maxAspect: 1.8,       // 렌즈 반사는 둥글다. 길쭉한 반사(병·크롬 곡면) 제외
+  minContrast: 110,     // 점 최고 밝기 - 주변 고리 평균 밝기
+  minFalloff: 0.55,     // 테두리가 얼마나 칼같이 끊기는지(1=완전히 끊김). 광택 반사는 빛이 번져 낮다
   ringPad: 3,
   ringWidth: 3,
 };
@@ -15,6 +16,9 @@ export const IR_OPTS = {
   ...REFLECT_OPTS,
   minLuma: 150,
   minContrast: 70,
+  maxAreaRatio: 0.0015,
+  maxAspect: 2.5,
+  minFalloff: 0,        // 적외선 LED는 원래 빛이 번져 보인다
 };
 
 export function lumaMap({ data, width, height }) {
@@ -81,6 +85,8 @@ export function findSpots(frame, opts = {}) {
     const ring = ringMean(L, w, h, x0, y0, x1, y1, o.ringPad, o.ringWidth);
     const contrast = peak - ring;
     if (contrast < o.minContrast) continue;
+    const fo = falloff(L, w, h, sx / area, sy / area, Math.sqrt(area / Math.PI) + 0.5, peak);
+    if (fo < o.minFalloff) continue;
 
     spots.push({
       x: sx / area,
@@ -89,10 +95,29 @@ export function findSpots(frame, opts = {}) {
       area,
       peak,
       contrast,
+      falloff: fo,
       color: { r: sr / area, g: sg / area, b: sb / area },
     });
   }
   return spots;
+}
+
+// 점 바로 바깥(안쪽 고리)이 이미 배경만큼 어두우면 1에 가깝다.
+// 광택 반사는 점 주변으로 빛이 번져 안쪽 고리가 밝게 남아 값이 낮다.
+export function falloff(L, w, h, cx, cy, rr, peak) {
+  let si = 0, ni = 0, so = 0, no = 0;
+  const R = Math.ceil(rr + 7);
+  const x0 = Math.max(0, Math.floor(cx - R)), x1 = Math.min(w - 1, Math.ceil(cx + R));
+  const y0 = Math.max(0, Math.floor(cy - R)), y1 = Math.min(h - 1, Math.ceil(cy + R));
+  for (let y = y0; y <= y1; y++) {
+    for (let x = x0; x <= x1; x++) {
+      const d = Math.hypot(x - cx, y - cy);
+      if (d > rr && d <= rr + 2) { si += L[y * w + x]; ni++; }
+      else if (d > rr + 4 && d <= rr + 7) { so += L[y * w + x]; no++; }
+    }
+  }
+  if (!ni || !no) return 0;
+  return (peak - si / ni) / Math.max(1, peak - so / no);
 }
 
 function ringMean(L, w, h, x0, y0, x1, y1, pad, width) {
@@ -148,7 +173,10 @@ export function verifyReflection(points, offFrame, { minDrop = 70, searchPad = 6
 
 // 여러 프레임에 걸쳐 같은 점을 따라가며, 잠깐 튄 반짝임과 계속 남는 점을 구분한다.
 export class SpotTracker {
-  constructor({ matchDist = 0.1, suspectHits = 6, maxMisses = 5 } = {}) {
+  // needPasses: 손전등 깜빡임 확인을 몇 번 통과해야 확정하는지. passGapMs: 확인 사이 최소 간격.
+  constructor({ matchDist = 0.1, suspectHits = 6, maxMisses = 5, needPasses = 2, passGapMs = 1200 } = {}) {
+    this.needPasses = needPasses;
+    this.passGapMs = passGapMs;
     this.matchDist = matchDist;
     this.suspectHits = suspectHits;
     this.maxMisses = maxMisses;
@@ -169,7 +197,7 @@ export class SpotTracker {
       }
       if (bi >= 0 && bd <= maxD) {
         const s = free.splice(bi, 1)[0];
-        Object.assign(t, { x: s.x, y: s.y, r: s.r, peak: s.peak, color: s.color, purple: !!s.purple });
+        Object.assign(t, { x: s.x, y: s.y, r: s.r, peak: s.peak, color: s.color, purple: !!s.purple, falloff: s.falloff });
         t.hits++;
         t.misses = 0;
         if (!t.suspect && t.hits >= this.suspectHits) {
@@ -183,20 +211,28 @@ export class SpotTracker {
     this.tracks = this.tracks.filter((t) => t.misses <= this.maxMisses);
     for (const s of free) {
       this.tracks.push({
-        id: this.nextId++, x: s.x, y: s.y, r: s.r, peak: s.peak, color: s.color, purple: !!s.purple,
-        hits: 1, misses: 0, suspect: false, verified: false, rejected: false,
+        id: this.nextId++, x: s.x, y: s.y, r: s.r, peak: s.peak, color: s.color, purple: !!s.purple, falloff: s.falloff,
+        hits: 1, misses: 0, suspect: false, verified: false, rejected: false, passes: 0, lastPassAt: -Infinity,
       });
     }
     return becameSuspect;
   }
 
-  // verifyReflection 결과({id, reflective})를 트랙에 반영한다. 조명으로 판명된 점은 숨긴다.
-  applyVerification(results) {
+  // 지금 손전등 깜빡임 확인이 필요한 트랙: 아직 확정·제외되지 않았고, 지난 통과 뒤 충분히 지났다.
+  needsVerification(now) {
+    return this.tracks.filter((t) => !t.rejected && !t.verified && t.hits >= 3 && t.misses === 0
+      && now - t.lastPassAt >= this.passGapMs);
+  }
+
+  // verifyReflection 결과({id, reflective})를 반영한다.
+  // 서로 다른 시점에 needPasses번 통과해야 확정하고, 한 번이라도 실패하면(손전등을 꺼도 밝음) 제외한다.
+  applyVerification(results, now = Date.now()) {
     for (const r of results) {
       const t = this.tracks.find((tr) => tr.id === r.id);
       if (!t) continue;
-      if (r.reflective) { t.verified = true; t.rejected = false; }
-      else if (!t.verified) t.rejected = true;
+      if (!r.reflective) { t.rejected = true; t.verified = false; continue; }
+      if (now - t.lastPassAt >= this.passGapMs) { t.passes++; t.lastPassAt = now; }
+      if (t.passes >= this.needPasses) t.verified = true;
     }
   }
 

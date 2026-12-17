@@ -2,11 +2,11 @@ import { findSpots, findIrSpots, verifyReflection, SpotTracker, meanLuma } from 
 import { openCamera, openDemo } from './sources.js';
 
 const $ = (s) => document.querySelector(s);
-const AW = 320;                 // 분석용 프레임 너비
+const AW = 480;                 // 분석용 프레임 너비 (작은 점의 모양을 재려면 너무 낮추지 않는다)
 const ANALYZE_MS = 70;          // 분석 주기 (~14fps)
-const VERIFY_EVERY_MS = 1800;   // 손전등 깜빡임 확인 주기
-const CAP_KEY = 'hcf.captures';
+const VERIFY_EVERY_MS = 700;    // 손전등 깜빡임 확인을 시도하는 주기 (점마다 간격은 트래커가 지킨다)
 const GUIDE_KEY = 'hcf.guideSeen';
+const DEBUG = new URLSearchParams(location.search).has('debug');
 
 const view = $('#view');
 const vctx = view.getContext('2d');
@@ -33,7 +33,6 @@ document.addEventListener('click', (e) => {
 });
 
 function openSheet(id) {
-  if (id === 'captures') renderCaptures();
   const d = document.getElementById(id);
   if (!d.open) d.showModal();
 }
@@ -56,7 +55,6 @@ $('#flipBtn').onclick = () => {
 
 function goHome() {
   stopScan();
-  updateCapCount();
   show('home');
 }
 
@@ -171,9 +169,9 @@ function analyze(ts) {
   const spots = S.mode === 'reflect' ? findSpots(frame) : findIrSpots(frame);
   S.tracker.update(spots, ana.width);
 
-  const vis = S.tracker.visible();
-  const suspects = vis.filter((t) => t.suspect || isStrong(t)).length;
-  $('#count').textContent = suspects;
+  const vis = S.tracker.visible().filter(shown);
+  $('#count').textContent = vis.length;
+  const checking = canVerify() && S.tracker.tracks.some((t) => !t.rejected && !t.verified && t.hits >= 3);
 
   if (S.mode === 'ir') {
     S.dark = meanLuma(frame);
@@ -184,18 +182,28 @@ function analyze(ts) {
     setStatus('스캔 중', '이 기기에서는 손전등을 켤 수 없어요. 다른 휴대폰 불빛을 옆에서 비춰 주세요');
   } else if (!S.torchOn) {
     setStatus('스캔 중', '손전등을 켜야 렌즈 반사를 찾을 수 있어요');
+  } else if (checking) {
+    setStatus('스캔 중', '반짝이는 점을 확인하고 있어요. 그대로 비춰 주세요');
   } else {
     setStatus('스캔 중', '벽을 천천히 훑어 주세요');
   }
 
   for (const t of vis) {
-    if (t.suspect && !S.alerted.has(t.id) && (isStrong(t) || !canVerify())) raiseAlert(t);
+    if (!S.alerted.has(t.id)) raiseAlert(t);
   }
 
   if (canVerify() && ts - S.lastVerify >= VERIFY_EVERY_MS) {
-    const pending = S.tracker.tracks.filter((t) => !t.rejected && !t.verified && t.hits >= 3 && t.misses === 0);
+    const pending = S.tracker.needsVerification(performance.now());
     if (pending.length) verifyBlink(pending);
   }
+}
+
+// 화면에 표시·집계할 점인지.
+// 손전등 깜빡임 확인을 쓸 수 있으면 확인을 두 번 통과한 점만, 아니면 계속 보이는 점까지 보여 준다.
+function shown(t) {
+  if (S.mode === 'ir') return t.suspect;
+  if (canVerify()) return t.verified;
+  return t.suspect;
 }
 
 function canVerify() {
@@ -218,7 +226,7 @@ async function verifyBlink(pending) {
     if (!S.running || S.source !== src) return;
     src.tick?.(view.clientWidth / view.clientHeight);
     const off = grabFrame();
-    S.tracker.applyVerification(verifyReflection(targets, off));
+    S.tracker.applyVerification(verifyReflection(targets, off), performance.now());
     await src.setTorch(true);
     await sleep(src.kind === 'camera' ? 250 : 60);
   } finally {
@@ -237,22 +245,34 @@ function drawOverlay() {
   const k = view.width / ana.width;
   const dpr = view.width / view.clientWidth;
   const pulse = 1 + 0.15 * Math.sin(performance.now() / 150);
-  for (const t of S.tracker.visible()) {
+  for (const t of S.tracker.visible().filter(shown)) {
     const strong = isStrong(t);
-    const color = strong ? '#ff3b30' : t.suspect ? '#ff9f0a' : '#ffd60a';
-    const r = Math.max(t.r * k * 2.2, (strong ? 22 : 16) * dpr) * (strong ? pulse : 1);
-    vctx.lineWidth = (strong ? 4 : t.suspect ? 3 : 2) * dpr;
-    vctx.strokeStyle = color;
-    vctx.setLineDash(strong || t.suspect ? [] : [5 * dpr, 4 * dpr]);
+    const r = Math.max(t.r * k * 2.2, (strong ? 22 : 18) * dpr) * (strong ? pulse : 1);
+    vctx.lineWidth = (strong ? 4 : 3) * dpr;
+    vctx.strokeStyle = strong ? '#ff3b30' : '#ff9f0a';
     vctx.beginPath();
     vctx.arc(t.x * k, t.y * k, r, 0, Math.PI * 2);
     vctx.stroke();
   }
-  vctx.setLineDash([]);
+  if (DEBUG) drawDebug(k, dpr);
+}
+
+// ?debug: 모든 후보와 판정 근거(통과 횟수 p, 번짐 f, 제외 x)를 작게 표시한다. 현장 조정용.
+function drawDebug(k, dpr) {
+  vctx.font = `${11 * dpr}px monospace`;
+  for (const t of S.tracker.tracks) {
+    vctx.strokeStyle = t.rejected ? '#888' : '#0af';
+    vctx.lineWidth = dpr;
+    vctx.beginPath();
+    vctx.arc(t.x * k, t.y * k, 10 * dpr, 0, Math.PI * 2);
+    vctx.stroke();
+    vctx.fillStyle = '#0ff';
+    vctx.fillText(`${t.rejected ? 'x ' : ''}p${t.passes} f${(t.falloff ?? 0).toFixed(2)} h${t.hits}`, t.x * k + 12 * dpr, t.y * k);
+  }
 }
 
 function labelFor(t) {
-  if (t.verified) return '렌즈 반사 확인';
+  if (t.verified) return '렌즈 같은 반사';
   if (S.mode === 'ir') return t.purple ? '적외선 빛' : '밝은 점';
   return '계속 보이는 밝은 점';
 }
@@ -261,65 +281,19 @@ let alertTimer = 0;
 function raiseAlert(t) {
   S.alerted.add(t.id);
   navigator.vibrate?.(isStrong(t) ? [200, 100, 200] : 120);
-  $('#alertText').textContent = `${labelFor(t)} · 가까이 가서 직접 확인하세요.`;
+  $('#alertText').textContent = `${labelFor(t)} · 가까이 가서 구멍이나 렌즈가 있는지 직접 보세요.`;
   $('#alert').hidden = false;
   clearTimeout(alertTimer);
   alertTimer = setTimeout(() => { $('#alert').hidden = true; }, 6000);
-  saveCapture(t);
 }
 
-// ---------- 캡처 기록 ----------
-function loadCaptures() {
-  try { return JSON.parse(localStorage.getItem(CAP_KEY)) || []; } catch { return []; }
-}
+// 예전 버전이 자동 캡처해 기기에 남긴 화장실 사진을 지운다.
+localStorage.removeItem('hcf.captures');
 
-function saveCapture(t) {
-  const scale = Math.min(1, 480 / view.width);
-  const c = document.createElement('canvas');
-  c.width = Math.round(view.width * scale);
-  c.height = Math.round(view.height * scale);
-  c.getContext('2d').drawImage(view, 0, 0, c.width, c.height);
-  const item = { at: Date.now(), mode: S.mode, demo: S.demo, label: labelFor(t), img: c.toDataURL('image/jpeg', 0.7) };
-  let list = [item, ...loadCaptures()].slice(0, 12);
-  while (list.length) {
-    try { localStorage.setItem(CAP_KEY, JSON.stringify(list)); break; }
-    catch { list = list.slice(0, -1); } // 저장 공간이 부족하면 오래된 것부터 버린다
-  }
-}
-
-function renderCaptures() {
-  const list = loadCaptures();
-  const box = $('#capList');
-  box.replaceChildren(...list.map((c) => {
-    const fig = document.createElement('figure');
-    const img = document.createElement('img');
-    img.src = c.img; img.alt = c.label; img.loading = 'lazy';
-    const cap = document.createElement('figcaption');
-    cap.textContent = `${new Date(c.at).toLocaleString('ko-KR', { dateStyle: 'short', timeStyle: 'short' })} · ${c.label}${c.demo ? ' (데모)' : ''}`;
-    fig.append(img, cap);
-    return fig;
-  }));
-  $('#capEmpty').hidden = list.length > 0;
-  $('#capClear').hidden = list.length === 0;
-}
-
-$('#capClear').onclick = () => {
-  if (!confirm('캡처 기록을 모두 지울까요?')) return;
-  localStorage.removeItem(CAP_KEY);
-  renderCaptures();
-  updateCapCount();
-};
-
-function updateCapCount() {
-  $('#capCount').textContent = loadCaptures().length;
-}
-
-const DEBUG = new URLSearchParams(location.search).has('debug');
 document.addEventListener('visibilitychange', () => {
   if (document.hidden && S.running && !DEBUG) goHome(); // 백그라운드로 가면 카메라·손전등을 끈다
 });
 
-updateCapCount();
 show('home');
 
 if ('serviceWorker' in navigator && location.protocol === 'https:') {

@@ -70,12 +70,16 @@ test('트래커: 계속 남는 점만 의심 지점이 되고, 사라지면 지�
   assert.equal(t.tracks.length, 0);
 });
 
-test('트래커: 조명으로 판명된 점은 숨기고 반사로 확인된 점은 표시', () => {
+test('트래커: 조명은 숨기고, 서로 다른 시점에 2번 통과한 점만 확정', () => {
   const t = new SpotTracker();
   t.update([{ x: 10, y: 10, r: 2, peak: 255 }, { x: 200, y: 100, r: 2, peak: 255 }], W);
   t.update([{ x: 10, y: 10, r: 2, peak: 255 }, { x: 200, y: 100, r: 2, peak: 255 }], W);
   const [a, b] = t.tracks;
-  t.applyVerification([{ id: a.id, reflective: true }, { id: b.id, reflective: false }]);
+  t.applyVerification([{ id: a.id, reflective: true }, { id: b.id, reflective: false }], 0);
+  assert.equal(a.verified, false, '한 번 통과로는 확정하지 않는다');
+  t.applyVerification([{ id: a.id, reflective: true }], 500);
+  assert.equal(a.passes, 1, '간격이 짧으면 같은 통과로 친다');
+  t.applyVerification([{ id: a.id, reflective: true }], 1500);
   const vis = t.visible();
   assert.deepEqual(vis.map((v) => v.id), [a.id]);
   assert.equal(vis[0].verified, true);
@@ -89,4 +93,42 @@ test('적외선 모드: 보랏빛 점은 찾고 초록 LED는 거른다', () => 
   assert.equal(spots.length, 1);
   assert.equal(spots[0].purple, true);
   assert.ok(meanLuma(f) < 20);
+});
+
+function blob(f, cx, cy, sigma, bg = 40) {
+  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+    const d2 = (x - cx) ** 2 + (y - cy) ** 2;
+    if (d2 > (sigma * 5) ** 2) continue;
+    const v = Math.min(255, bg + 215 * Math.exp(-d2 / (2 * sigma * sigma)) + (d2 === 0 ? 10 : 0));
+    const i = (y * W + x) * 4; f.data[i] = f.data[i + 1] = f.data[i + 2] = v;
+  }
+  return f;
+}
+
+test('빛이 번지는 광택 반사는 제외하고, 테두리가 끊기는 렌즈 반사는 남긴다', () => {
+  const f = frame();
+  blob(f, 80, 80, 3);           // 병·금속의 번지는 하이라이트
+  disc(f, 220, 150, 1.5, WHITE); // 렌즈 반사
+  const spots = findSpots(f);
+  assert.equal(spots.length, 1);
+  assert.ok(spots[0].x > 200);
+  assert.ok(spots[0].falloff > 0.8);
+});
+
+test('길쭉한 반사(곡면 하이라이트)는 제외한다', () => {
+  assert.equal(findSpots(rect(frame(), 100, 100, 103, 101, WHITE)).length, 0);
+});
+
+test('트래커: 한 번 통과했어도 이후 확인에 실패하면 제외', () => {
+  const t = new SpotTracker();
+  t.update([{ x: 50, y: 50, r: 2, peak: 255 }], W);
+  t.update([{ x: 50, y: 50, r: 2, peak: 255 }], W);
+  t.update([{ x: 50, y: 50, r: 2, peak: 255 }], W);
+  const [a] = t.tracks;
+  assert.deepEqual(t.needsVerification(0).map((x) => x.id), [a.id]);
+  t.applyVerification([{ id: a.id, reflective: true }], 0);
+  assert.equal(t.needsVerification(500).length, 0, '간격 전에는 다시 확인하지 않는다');
+  t.applyVerification([{ id: a.id, reflective: false }], 1500);
+  assert.equal(a.rejected, true);
+  assert.equal(t.visible().length, 0);
 });

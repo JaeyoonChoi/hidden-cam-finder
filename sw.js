@@ -1,5 +1,5 @@
 // 네트워크 우선, 실패하면 캐시. 화장실처럼 신호가 약한 곳에서도 한 번 연 앱은 다시 열린다.
-const CACHE = 'hcf-v1';
+const CACHE = 'hcf-v2';
 const SHELL = ['./', 'index.html', 'style.css', 'app.js', 'detector.js', 'sources.js', 'icon.svg', 'manifest.webmanifest'];
 self.addEventListener('install', (e) => e.waitUntil(caches.open(CACHE).then((c) => c.addAll(SHELL)).then(() => self.skipWaiting())));
 self.addEventListener('activate', (e) => e.waitUntil(
